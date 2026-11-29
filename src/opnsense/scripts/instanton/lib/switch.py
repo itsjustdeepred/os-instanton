@@ -15,7 +15,9 @@ OPNsense installation.
 
 import base64
 import gzip
+import http.client
 import http.cookiejar
+import zlib
 import os
 import re
 import ssl
@@ -47,6 +49,20 @@ class SwitchError(Exception):
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
+
+
+def _reason(exc):
+    return getattr(exc, 'reason', None) or str(exc) or type(exc).__name__
+
+
+def _decode(data):
+    """Body of an answer as text; the switch compresses some of them."""
+    if data[:2] == b'\x1f\x8b':
+        try:
+            data = gzip.decompress(data)
+        except (OSError, EOFError, zlib.error):
+            raise SwitchError('the switch sent a truncated answer')
+    return data.decode('utf-8', 'replace')
 
 
 def _der_read(data, pos):
@@ -176,11 +192,9 @@ class InstantOnSwitch:
             data = resp.read()
         except urllib.error.HTTPError as exc:
             raise SwitchError('HTTP %s on %s' % (exc.code, path.split('?')[0]))
-        except (urllib.error.URLError, OSError) as exc:
-            raise SwitchError('cannot reach %s: %s' % (self.host, getattr(exc, 'reason', exc)))
-        if data[:2] == b'\x1f\x8b':
-            data = gzip.decompress(data)
-        return data.decode('utf-8', 'replace')
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            raise SwitchError('cannot reach %s: %s' % (self.host, _reason(exc)))
+        return _decode(data)
 
     def _post(self, path, body):
         req = urllib.request.Request(self._url(path), data=body.encode('utf-8'), method='POST',
@@ -189,11 +203,9 @@ class InstantOnSwitch:
             data = self.opener.open(req, timeout=self.timeout).read()
         except urllib.error.HTTPError as exc:
             raise SwitchError('HTTP %s on %s' % (exc.code, path.split('?')[0]))
-        except (urllib.error.URLError, OSError) as exc:
-            raise SwitchError('cannot reach %s: %s' % (self.host, getattr(exc, 'reason', exc)))
-        if data[:2] == b'\x1f\x8b':
-            data = gzip.decompress(data)
-        return data.decode('utf-8', 'replace')
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            raise SwitchError('cannot reach %s: %s' % (self.host, _reason(exc)))
+        return _decode(data)
 
     def _discover_prefix(self):
         opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=self.ctx), _NoRedirect)
@@ -203,8 +215,8 @@ class InstantOnSwitch:
             location = exc.headers.get('Location', '')
             if '/config/' in location:
                 return location.split('/config/')[0]
-        except (urllib.error.URLError, OSError) as exc:
-            raise SwitchError('cannot reach %s: %s' % (self.host, getattr(exc, 'reason', exc)))
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            raise SwitchError('cannot reach %s: %s' % (self.host, _reason(exc)))
         raise SwitchError('%s does not look like an Instant On switch in local management mode' % self.host)
 
     # -- session ---------------------------------------------------------

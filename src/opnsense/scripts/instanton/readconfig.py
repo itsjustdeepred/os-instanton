@@ -51,7 +51,7 @@ def merge(name, data, errors):
     sections = cache.get('sections', {})
     read_at = cache.get('read_at', {})
     now = time.time()
-    for name, value in data.items():
+    for name, value in catalog.redact(data).items():
         sections[name] = value
         read_at[name] = now
     for name in errors:
@@ -100,7 +100,7 @@ def main():
     else:
         cache = load_json(cache_name, {})
     sw_state = next((s for s in switch_list(load_json('state.json', {})) if s.get('id') == dev.id), {})
-    out.update({'status': 'ok', 'sections': cache.get('sections', {}), 'read_at': cache.get('read_at', {}),
+    out.update({'status': 'ok', 'sections': catalog.redact(cache.get('sections', {})), 'read_at': cache.get('read_at', {}),
                 'errors': cache.get('errors', {}),
                 'uplinks': sorted(actions.uplink_ports({'switch': sw_state}))})
     print(json.dumps(out))

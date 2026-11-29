@@ -17,6 +17,8 @@ Each entry: (group, kind, risk, row tag, title). ``kind`` is ``setting``
 element name of a table row.
 """
 
+import re
+
 GROUPS = [
     ('system', 'System'),
     ('ports', 'Ports and PoE'),
@@ -219,3 +221,24 @@ def info(name):
 
 def sections_of(group):
     return [n for n, e in SECTIONS.items() if e[0] == group]
+
+
+# Read-only sections hold accounts, shared secrets and keys. They are shown so the
+# settings can be checked, never with the secrets themselves.
+SECRET_FIELD = re.compile(r'passw|secret|private|credential|(^|[a-z_])key', re.I)
+REDACTED = '(hidden)'
+
+
+def _redact(value):
+    if isinstance(value, dict):
+        return {k: (REDACTED if SECRET_FIELD.search(k) and not isinstance(v, (dict, list)) and v != ''
+                    else _redact(v)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact(v) for v in value]
+    return value
+
+
+def redact(sections):
+    """``sections`` ({name: data}) with the secrets of the read-only sections hidden."""
+    return {name: (_redact(data) if (SECTIONS.get(name) or ('', '', B))[2] == B else data)
+            for name, data in sections.items()}

@@ -8,6 +8,7 @@ Wireless client lists are not available locally; they require the cloud
 portal.
 """
 
+import http.client
 import re
 import urllib.error
 import urllib.request
@@ -71,8 +72,8 @@ def read_ap(host, port=8080, timeout=6):
     try:
         with urllib.request.urlopen(url, timeout=timeout) as resp:
             text = resp.read().decode('utf-8', 'replace')
-    except (urllib.error.URLError, OSError) as exc:
-        raise APError('%s unreachable: %s' % (host, getattr(exc, 'reason', exc)))
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+        raise APError('%s unreachable: %s' % (host, getattr(exc, 'reason', None) or exc or type(exc).__name__))
     if '<re>' not in text and '<data name=' not in text:
         raise APError('%s did not return Instant On diagnostic data' % host)
     return parse_debug_info(text)

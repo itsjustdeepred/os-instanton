@@ -8,7 +8,6 @@ service configd restart >/dev/null 2>&1 || true
 configctl template reload OPNsense/InstantOn >/dev/null 2>&1 || true
 configctl template reload OPNsense/Syslog >/dev/null 2>&1 || true
 configctl syslog restart >/dev/null 2>&1 || true
-# a running monitor picks up the new code
-if service instanton status >/dev/null 2>&1; then
-	service instanton restart >/dev/null 2>&1 || true
-fi
+# the monitor was stopped before the old files were removed: start it again with the new
+# code (rc.d refuses when it is not enabled in the settings)
+service instanton restart >/dev/null 2>&1 || true

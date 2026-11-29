@@ -5,10 +5,14 @@ captured from a 1960 switch and an AP25, and never touch the network.
     python3 -m unittest discover -s tests
 """
 
+import http.client
+import ipaddress
 import json
 import os
+import socket
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -17,6 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'src', 'opnsense', 'scripts', 'instanton'))
 
 from lib import actions  # noqa: E402
+from lib import catalog  # noqa: E402
 from lib import ap as aplib  # noqa: E402
 from lib import collector, hostinfo  # noqa: E402
 from lib import switch as swlib  # noqa: E402
@@ -87,6 +92,44 @@ class ApTest(unittest.TestCase):
         self.assertEqual(info['reboot_cause'], 'Panic: assert Warm-reset')
 
 
+class TransportTest(unittest.TestCase):
+    def test_truncated_answer_is_an_ap_error(self):
+        srv = socket.socket()
+        srv.bind(('127.0.0.1', 0))
+        srv.listen(1)
+
+        def serve():
+            conn, _ = srv.accept()
+            conn.recv(4096)
+            conn.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\n<re><data name="x">1</data>')
+            conn.close()
+        threading.Thread(target=serve, daemon=True).start()
+        try:
+            with self.assertRaises(aplib.APError):
+                aplib.read_ap('127.0.0.1', port=srv.getsockname()[1])
+        finally:
+            srv.close()
+
+    def test_truncated_gzip_is_a_switch_error(self):
+        with self.assertRaises(swlib.SwitchError):
+            swlib._decode(b'\x1f\x8b\x08\x00')
+        self.assertEqual(swlib._decode(b'<a/>'), '<a/>')
+
+
+class CatalogTest(unittest.TestCase):
+    def test_secrets_of_read_only_sections_are_hidden(self):
+        out = catalog.redact({
+            'AdminUserSetting': {'Entry': [{'userName': 'admin', 'password': 'x1', 'accessLevel': '15'}]},
+            'RadiusServerList': {'Entry': {'serverAddress': '10.0.0.5', 'sharedSecret': 's', 'keyString': 'k', 'usage': ''}},
+            'SystemGlobalSetting': {'systemName': 'sw', 'password': 'not a blocked section'},
+        })
+        self.assertEqual(out['AdminUserSetting']['Entry'][0],
+                         {'userName': 'admin', 'password': catalog.REDACTED, 'accessLevel': '15'})
+        self.assertEqual(out['RadiusServerList']['Entry'],
+                         {'serverAddress': '10.0.0.5', 'sharedSecret': catalog.REDACTED, 'keyString': catalog.REDACTED, 'usage': ''})
+        self.assertEqual(out['SystemGlobalSetting']['password'], 'not a blocked section')
+
+
 class HostinfoTest(unittest.TestCase):
     def test_mac_helpers(self):
         self.assertEqual(hostinfo.norm_mac('AA-BB-CC-0D-0E-0F'), 'aa:bb:cc:0d:0e:0f')
@@ -143,6 +186,7 @@ class CollectorTest(unittest.TestCase):
                               lambda host, port=8080: aplib.parse_debug_info(fixture('ap_debug_info.xml'))),
             mock.patch.object(collector.hostinfo, 'collect', lambda: {}),
             mock.patch.object(collector, 'firewall_macs', lambda: set()),
+            mock.patch.object(collector, 'firewall_networks', lambda: []),
             mock.patch.object(collector, 'log', lambda level, msg: None),
         ]
         for p in self.patches:
@@ -231,6 +275,48 @@ class CollectorTest(unittest.TestCase):
         self.assertFalse(state['summary']['switch_online'])
         self.assertIn('Switch 192.0.2.2 unreachable', [i['title'] for i in state['insights']])
 
+    def test_unexpected_errors_do_not_stop_the_poll(self):
+        def boom(dev, persistent):
+            raise KeyError('firmware answered something new')
+        with mock.patch.object(collector, 'fetch_switch_raw', boom):
+            state = collector.run(self.cfg)
+        self.assertFalse(state['sources']['switch:default']['ok'])
+
+        def cut(host, port=8080):
+            raise http.client.IncompleteRead(b'<re>')
+        with mock.patch.object(collector.aplib, 'read_ap', cut):
+            state = collector.run(self.cfg)
+        self.assertEqual(state['summary']['aps_total'], 5)
+        self.assertEqual(state['summary']['aps_online'], 0)
+        self.assertTrue(all('unexpected answer' in a['error'] for a in state['aps']))
+
+    def test_lldp_address_outside_the_firewall_networks_is_not_asked(self):
+        asked = []
+
+        def read(host, port=8080):
+            asked.append(host)
+            return aplib.parse_debug_info(fixture('ap_debug_info.xml'))
+        with mock.patch.object(collector.aplib, 'read_ap', read), \
+                mock.patch.object(collector, 'firewall_networks', lambda: [ipaddress.ip_network('203.0.113.0/24')]):
+            state = collector.run(self.cfg)
+        self.assertEqual(asked, [])
+        self.assertTrue(all('not on a network of the firewall' in a['error'] for a in state['aps']))
+        self.assertTrue(collector.on_firewall_network('203.0.113.9', [ipaddress.ip_network('203.0.113.0/24')]))
+        self.assertFalse(collector.on_firewall_network('evil.example', [ipaddress.ip_network('203.0.113.0/24')]))
+
+    def test_change_recorded_during_a_poll_is_kept(self):
+        collector.run(self.cfg)
+
+        def read(host, port=8080):  # a change made from the pages while the poll runs
+            events = collector.load_json('events.json', [])
+            if not any(e['area'] == 'change' for e in events):
+                events.append({'time': time.time(), 'level': 'info', 'area': 'change', 'message': 'Wi-Fi changed'})
+                collector.save_json('events.json', events)
+            return aplib.parse_debug_info(fixture('ap_debug_info.xml'))
+        with mock.patch.object(collector.aplib, 'read_ap', read):
+            collector.run(self.cfg)
+        self.assertIn('Wi-Fi changed', [e['message'] for e in collector.load_json('events.json', [])])
+
     def test_device_types_on_clients(self):
         state = collector.run(self.cfg)
         types = {c.get('type') for c in state['clients']}
@@ -278,6 +364,7 @@ class MultiSwitchTest(unittest.TestCase):
                               lambda host, port=8080: aplib.parse_debug_info(fixture('ap_debug_info.xml'))),
             mock.patch.object(collector.hostinfo, 'collect', lambda: {}),
             mock.patch.object(collector, 'firewall_macs', lambda: set()),
+            mock.patch.object(collector, 'firewall_networks', lambda: []),
             mock.patch.object(collector, 'log', lambda level, msg: None),
         ]
         for p in self.patches:

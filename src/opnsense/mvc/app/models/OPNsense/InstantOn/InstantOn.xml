@@ -61,7 +61,7 @@
                     <Mask>/^[^\s]{1,64}$/</Mask>
                     <ValidationMessage>The user name cannot contain spaces.</ValidationMessage>
                 </username>
-                <password type="TextField">
+                <password type="UpdateOnlyTextField">
                     <Required>Y</Required>
                     <Mask>/^[^\n\r]{1,128}$/</Mask>
                 </password>
@@ -112,7 +112,7 @@
                     <Mask>/^[^\s]{1,128}$/</Mask>
                     <ValidationMessage>Enter the e-mail address of the Instant On account.</ValidationMessage>
                 </username>
-                <password type="TextField">
+                <password type="UpdateOnlyTextField">
                     <Required>Y</Required>
                     <Mask>/^[^\n\r]{1,128}$/</Mask>
                 </password>

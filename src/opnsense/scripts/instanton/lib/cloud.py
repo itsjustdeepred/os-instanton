@@ -11,6 +11,7 @@ Only the Python standard library is used.
 
 import base64
 import hashlib
+import http.client
 import http.cookiejar
 import json
 import secrets
@@ -69,8 +70,11 @@ class InstantOnCloud:
             with (opener or self.opener).open(req, timeout=self.timeout) as resp:
                 return resp.status, dict(resp.headers), resp.read()
         except urllib.error.HTTPError as exc:
-            return exc.code, dict(exc.headers or {}), exc.read() if hasattr(exc, 'read') else b''
-        except (urllib.error.URLError, OSError) as exc:
+            try:
+                return exc.code, dict(exc.headers or {}), exc.read() if hasattr(exc, 'read') else b''
+            except (OSError, http.client.HTTPException):
+                return exc.code, dict(exc.headers or {}), b''
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
             raise CloudError('cloud unreachable: %s' % getattr(exc, 'reason', exc))
 
     def login(self):

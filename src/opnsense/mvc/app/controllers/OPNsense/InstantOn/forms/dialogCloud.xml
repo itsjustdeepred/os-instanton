@@ -21,7 +21,7 @@
         <id>account.password</id>
         <label>Account password</label>
         <type>password</type>
-        <help>Stored in the firewall configuration and in a file readable only by root. The firewall needs Internet access to portal.arubainstanton.com and sso.arubainstanton.com.</help>
+        <help>Never shown again once saved: leave it empty to keep the current password. Stored in the firewall configuration and in a file readable only by root. The firewall needs Internet access to portal.arubainstanton.com and sso.arubainstanton.com.</help>
     </field>
     <field>
         <id>account.sites</id>

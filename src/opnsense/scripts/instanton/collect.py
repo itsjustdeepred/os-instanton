@@ -8,6 +8,7 @@ import os
 import signal
 import sys
 import syslog
+import threading
 import time
 import traceback
 
@@ -36,29 +37,28 @@ def main():
         collector.log(syslog.LOG_NOTICE, 'monitor stopped')
         sys.exit(0)
 
-    class PollNow(Exception):
-        pass
+    # SIGUSR1 asks for a poll now. The handler only sets a flag: raising from it could
+    # interrupt the poll half-way through writing its files, or land outside any handler
+    wake = threading.Event()
 
     def poll_now(signum, frame):
-        raise PollNow()
+        wake.set()
 
     signal.signal(signal.SIGUSR1, poll_now)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     while True:
-        cfg = Config()
-        interval = max(15, cfg.int('general', 'interval'))
+        wake.clear()
+        interval = 60
         started = time.time()
         try:
+            cfg = Config()
+            interval = max(15, cfg.int('general', 'interval'))
             collector.run(cfg, persistent=True)
-        except PollNow:
-            continue
         except Exception:  # keep the daemon alive, report the failure
             collector.log(syslog.LOG_ERR, 'poll crashed: %s' % traceback.format_exc().replace('\n', ' | '))
-        try:
-            time.sleep(max(5, interval - (time.time() - started)))
-        except PollNow:
-            pass
+        # a request that arrived during the poll is served by the next one, at once
+        wake.wait(max(5, interval - (time.time() - started)))
 
 
 if __name__ == '__main__':

@@ -1,0 +1,17 @@
+name: test
+
+# Offline tests: nothing here talks to a firewall, a switch or the Internet.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s tests

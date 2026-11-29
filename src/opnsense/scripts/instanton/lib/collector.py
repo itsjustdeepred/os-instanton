@@ -10,6 +10,7 @@ One run polls every enabled source, correlates the results and writes:
 """
 
 import calendar
+import ipaddress
 import json
 import os
 import re
@@ -95,6 +96,35 @@ def firewall_macs():
     for mac in re.findall(r'(?:ether|lladdr|hwaddr)\s+([0-9a-fA-F:]{17})', out):
         macs.add(hostinfo.norm_mac(mac))
     return macs
+
+
+def firewall_networks():
+    """IPv4 networks configured on the firewall's interfaces."""
+    nets = []
+    try:
+        out = subprocess.run(['ifconfig', '-a'], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        out = ''
+    for addr, mask in re.findall(r'\binet (\d+\.\d+\.\d+\.\d+) netmask (0x[0-9a-fA-F]{8})', out):
+        try:
+            net = ipaddress.ip_network('%s/%d' % (addr, bin(int(mask, 16)).count('1')), strict=False)
+        except ValueError:
+            continue
+        if not net.is_loopback:
+            nets.append(net)
+    return nets
+
+
+def on_firewall_network(host, nets):
+    """True when ``host`` is an address inside one of ``nets``. When the networks could not
+    be read (no ifconfig) nothing is refused."""
+    if not nets:
+        return True
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return any(addr in net for net in nets)
 
 
 def parse_switch_time(entry, offset=0):
@@ -423,13 +453,18 @@ def collect_aps(cfg, switches, hosts):
                                          'duplex': port.get('duplex')})
     aps = []
     port = cfg.int('aps', 'port')
+    nets = firewall_networks()
     for host, meta in targets.items():
         rec = {'host': host, 'source': meta.get('source'), 'port': meta.get('port', ''),
                'switch': meta.get('switch', ''), 'switch_name': meta.get('switch_name', ''),
                'name': meta.get('lldp_name', ''), 'mac': meta.get('mac', ''), 'poe_w': meta.get('poe_w'),
                'speed': meta.get('speed'), 'duplex': meta.get('duplex'), 'online': False, 'error': '',
                'wired': bool(meta.get('port'))}
-        if re.match(r'^[\d.]+$|^[\w.-]+$', host) and ':' not in host:
+        if meta.get('source') == 'lldp' and host and ':' not in host and not on_firewall_network(host, nets):
+            # LLDP is not authenticated: any device on a port can announce an address. Only the
+            # networks of the firewall are asked; other access points can be added by hand.
+            rec['error'] = 'the address announced through LLDP is not on a network of the firewall'
+        elif re.match(r'^[\d.]+$|^[\w.-]+$', host or '') and ':' not in host:
             try:
                 info = aplib.read_ap(host, port=port)
                 info.pop('raw', None)
@@ -442,6 +477,9 @@ def collect_aps(cfg, switches, hosts):
                     rec['clock_skew'] = None
             except aplib.APError as exc:
                 rec['error'] = str(exc)
+            except Exception as exc:  # an unexpected answer of one access point must not stop the poll
+                rec['online'] = False
+                rec['error'] = 'unexpected answer: %s' % (exc or type(exc).__name__)
         else:
             rec['error'] = 'no IP address known (enable LLDP management address or add it manually)'
         aps.append(rec)
@@ -831,7 +869,6 @@ def run(cfg=None, persistent=False):
     now = time.time()
     previous = load_json('state.json', {})
     known = load_json('clients.json', {})
-    events = load_json('events.json', [])
     state = {'generated': now, 'hostname': socket.gethostname(), 'sources': {}, 'version': 2}
     started = time.time()
 
@@ -849,7 +886,7 @@ def run(cfg=None, persistent=False):
             sw = collect_switch(cfg, dev, previous_switches.get(dev.id), persistent)
             state['sources']['switch:' + dev.id] = {'enabled': True, 'ok': True, 'ms': sw['poll_ms'],
                                                     'label': sw['label'], 'kind': 'switch'}
-        except (swlib.SwitchError, OSError, ValueError) as exc:
+        except Exception as exc:  # one switch with an unexpected answer must not stop the poll
             state['sources']['switch:' + dev.id] = {'enabled': True, 'ok': False, 'error': str(exc),
                                                     'label': dev.label, 'kind': 'switch'}
             log(syslog.LOG_ERR, 'switch %s: %s' % (dev.label, exc))
@@ -894,7 +931,7 @@ def run(cfg=None, persistent=False):
                 cloud = {'sites': [], 'devices': [], 'clients': [], 'networks': [], 'alerts': []}
             for k in cloud:
                 cloud[k].extend(data[k])
-        except (cloudlib.CloudError, OSError, ValueError, KeyError) as exc:
+        except Exception as exc:  # the cloud API is undocumented: any surprise only disables this source
             state['sources'][key] = {'enabled': True, 'ok': False, 'error': str(exc), 'label': acc.label,
                                      'kind': 'cloud'}
             log(syslog.LOG_ERR, 'cloud %s: %s' % (acc.label, exc))
@@ -945,6 +982,8 @@ def run(cfg=None, persistent=False):
     new_events = diff_events(previous, state) if previous else []
     if previous:  # no "new device" flood on the very first run
         new_events += client_events
+    # read the history only now: changes made from the pages while the poll ran are in it
+    events = load_json('events.json', [])
     for level, area, message in new_events:
         events.append({'time': now, 'level': level, 'area': area, 'message': message})
         log({'error': syslog.LOG_ERR, 'warning': syslog.LOG_WARNING}.get(level, syslog.LOG_NOTICE),

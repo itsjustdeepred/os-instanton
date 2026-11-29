@@ -27,7 +27,7 @@
         <id>switch.password</id>
         <label>Password</label>
         <type>password</type>
-        <help>Stored in the firewall configuration and in a file readable only by root. It is sent to the switch RSA-encrypted, the same way its web interface does.</help>
+        <help>Never shown again once saved: leave it empty to keep the current password. Stored in the firewall configuration and in a file readable only by root. It is sent to the switch RSA-encrypted, the same way its web interface does.</help>
     </field>
     <field>
         <id>switch.verify_tls</id>

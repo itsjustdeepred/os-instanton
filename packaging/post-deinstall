@@ -2,5 +2,8 @@ rm -f /tmp/opnsense_menu_cache.xml /tmp/opnsense_acl_cache.json /var/lib/php/tmp
 if [ -x /usr/local/opnsense/scripts/firmware/register.php ]; then
 	/usr/local/opnsense/scripts/firmware/register.php remove os-instanton >/dev/null 2>&1 || true
 fi
+# generated from the settings (it holds the passwords) and written again by the next
+# installation; the collected history in /var/db/instanton is kept across upgrades
+rm -f /usr/local/etc/instanton/instanton.conf /etc/rc.conf.d/instanton /var/run/instanton.pid
 service configd restart >/dev/null 2>&1 || true
 configctl syslog restart >/dev/null 2>&1 || true
