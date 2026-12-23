@@ -785,7 +785,7 @@
                 ]});
                 $('#instanton-vlans').on('click', '.instanton-vlan-edit', function () { vlanDialog('rename', $(this).data('id')); })
                     .on('click', '.instanton-vlan-del', function () { vlanDialog('delete', $(this).data('id')); });
-                page.$content.on('click', '.instanton-vlan-add', function () { vlanDialog('add'); });
+                page.$content.find('.instanton-vlan-add').on('click', function () { vlanDialog('add'); });
                 var rank = {emergency: 0, alert: 1, critical: 2, error: 3, warning: 4, notice: 5, info: 6, debug: 7};
                 logTable = new Table($('#instanton-log'), {pageSize: 20, columns: [
                     {label: 'Switch time', title: 'Time according to the switch clock', key: 'time_raw',
