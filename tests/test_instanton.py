@@ -5,7 +5,9 @@ captured from a 1960 switch and an AP25, and never touch the network.
     python3 -m unittest discover -s tests
 """
 
+import base64
 import http.client
+import io
 import ipaddress
 import json
 import os
@@ -20,6 +22,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'src', 'opnsense', 'scripts', 'instanton'))
 
+import configure  # noqa: E402
 from lib import actions  # noqa: E402
 from lib import catalog  # noqa: E402
 from lib import ap as aplib  # noqa: E402
@@ -71,7 +74,6 @@ class RsaTest(unittest.TestCase):
 
     def test_parse_pkcs1_key(self):
         # PKCS#1 RSAPublicKey: SEQUENCE { INTEGER n, INTEGER e }
-        import base64
         n, e = 0xC0FFEE1234567890ABCDEF, 65537
         nb = n.to_bytes(11, 'big')
         eb = e.to_bytes(3, 'big')
@@ -592,6 +594,31 @@ class ActionsTest(unittest.TestCase):
         client.apply.assert_called_once()
         client.save_config.assert_called_once()
         self.assertTrue(res['saved'])
+
+
+class ConfigureTest(unittest.TestCase):
+    def test_management_vlan_is_read_from_the_switch(self):
+        client = mock.Mock(logged_in=True)
+        client.fetch.side_effect = lambda *names: {'ManagementInterfaceGlobalSetting': {'managementVLAN': '20'}}
+        state = {'switches': [{'id': 'default', 'vlans': [{'id': 1}, {'id': 20}],
+                               'ports': [{'name': '1/5', 'role': 'device', 'untagged': '1', 'tagged': ''}]}]}
+        request = {'action': 'vlan', 'params': {'op': 'delete', 'id': '20', 'confirm': True}}
+        with tempfile.TemporaryDirectory() as tmp:
+            conf = os.path.join(tmp, 'instanton.conf')
+            with open(conf, 'w') as fh:
+                fh.write('[general]\nenabled=1\nallow_changes=1\n[switch]\nhost=192.0.2.2\nusername=u\npassword=p\n')
+            out = io.StringIO()
+            with mock.patch.object(configure, 'Config', lambda: Config(conf)), \
+                    mock.patch.object(configure, 'load_json', lambda name, default: state if name == 'state.json' else default), \
+                    mock.patch.object(configure, 'save_json'), mock.patch.object(configure, 'log'), \
+                    mock.patch.object(configure, 'poke_monitor', lambda: False), \
+                    mock.patch.object(configure.swlib, 'InstantOnSwitch', lambda *a, **k: client), \
+                    mock.patch.object(sys, 'argv', ['configure.py', base64.urlsafe_b64encode(
+                        json.dumps(request).encode()).decode()]), mock.patch('sys.stdout', out):
+                configure.main()
+        self.assertIn('management VLAN', json.loads(out.getvalue())['message'])
+        client.apply.assert_not_called()
+        client.logout.assert_called_once()
 
 
 if __name__ == '__main__':

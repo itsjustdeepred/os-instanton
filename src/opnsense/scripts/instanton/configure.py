@@ -83,6 +83,12 @@ def main():
                                        verify_tls=dev.flag('verify_tls'))
         client.login()
         try:
+            if action in ('vlan', 'section'):
+                # the management VLAN is protected; the cached copy can be old or missing, so ask the switch
+                try:
+                    config.setdefault('sections', {}).update(client.fetch('ManagementInterfaceGlobalSetting'))
+                except swlib.SwitchError:
+                    pass
             result = actions.execute(client, action, params, state, save=dev.flag('save_after_change'),
                                      config=config)
             # keep the editor's copy of the changed sections current
