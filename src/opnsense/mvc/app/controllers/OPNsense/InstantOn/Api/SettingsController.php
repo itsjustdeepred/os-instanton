@@ -35,11 +35,24 @@ class SettingsController extends ApiMutableModelControllerBase
     protected static $internalModelName = 'instanton';
     protected static $internalModelClass = 'OPNsense\InstantOn\InstantOn';
 
+    /**
+     * searchBase() returns every field of a row with its stored value, whatever fields are asked for:
+     * take the password out.
+     */
+    private function searchWithoutPassword($path, $fields)
+    {
+        $result = $this->searchBase($path, $fields, 'name');
+        foreach ($result['rows'] as &$row) {
+            unset($row['password'], $row['%password']);
+        }
+        return $result;
+    }
+
     /* switches */
 
     public function searchSwitchAction()
     {
-        return $this->searchBase('switches.switch', ['enabled', 'name', 'host', 'username', 'uplink_ports'], 'name');
+        return $this->searchWithoutPassword('switches.switch', ['enabled', 'name', 'host', 'username', 'uplink_ports']);
     }
 
     public function getSwitchAction($uuid = null)
@@ -71,7 +84,7 @@ class SettingsController extends ApiMutableModelControllerBase
 
     public function searchAccountAction()
     {
-        return $this->searchBase('clouds.account', ['enabled', 'name', 'username', 'sites'], 'name');
+        return $this->searchWithoutPassword('clouds.account', ['enabled', 'name', 'username', 'sites']);
     }
 
     public function getAccountAction($uuid = null)
