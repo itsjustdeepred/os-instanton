@@ -396,7 +396,7 @@
         }
         var html = shown.length ? $.map(shown, function (r) {
             var cls = self.rowClass ? self.rowClass(r) : '';
-            return '<tr' + (cls ? ' class="' + cls + '"' : '') + '>' + $.map(self.columns, function (c) {
+            return '<tr' + (cls ? ' class="' + esc(cls) + '"' : '') + '>' + $.map(self.columns, function (c) {
                 var v = c.render ? c.render(r) : esc(c.text ? c.text(r) : (c.key ? r[c.key] : ''));
                 return '<td class="' + (c.cls || '') + '">' + (v === undefined || v === null ? '' : v) + '</td>';
             }).join('') + '</tr>';
