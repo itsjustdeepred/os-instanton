@@ -69,10 +69,14 @@ def load_json(name, default):
 def save_json(name, data):
     os.makedirs(STATE_DIR, mode=0o750, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=STATE_DIR, prefix='.%s.' % name)
-    with os.fdopen(fd, 'w') as fh:
-        json.dump(data, fh, separators=(',', ':'), sort_keys=True)
-    os.chmod(tmp, 0o640)
-    os.replace(tmp, state_path(name))
+    try:
+        with os.fdopen(fd, 'w') as fh:
+            json.dump(data, fh, separators=(',', ':'), sort_keys=True)
+        os.chmod(tmp, 0o640)
+        os.replace(tmp, state_path(name))
+    except BaseException:
+        os.unlink(tmp)  # a full disk must not collect half-written files
+        raise
 
 
 def as_int(value, default=0):

@@ -319,6 +319,12 @@ class CollectorTest(unittest.TestCase):
             collector.run(self.cfg)
         self.assertIn('Wi-Fi changed', [e['message'] for e in collector.load_json('events.json', [])])
 
+    def test_failed_write_leaves_no_file_behind(self):
+        with mock.patch.object(collector.json, 'dump', side_effect=OSError(28, 'No space left on device')):
+            with self.assertRaises(OSError):
+                collector.save_json('state.json', {})
+        self.assertEqual(os.listdir(self.state_dir), [])
+
     def test_device_types_on_clients(self):
         state = collector.run(self.cfg)
         types = {c.get('type') for c in state['clients']}
