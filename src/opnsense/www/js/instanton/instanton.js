@@ -1751,13 +1751,16 @@
         page.loader = function () { return $.ajax({url: API + 'config/read/' + swPath() + 'cached', dataType: 'json', cache: false}); };
 
         function read(what) {
+            var asked = currentSwitch;
             reading = true;
             return $.ajax({url: API + 'config/read/' + swPath() + encodeURIComponent(what), type: 'POST', dataType: 'json', cache: false})
                 .done(function (d) {
+                    if (asked !== currentSwitch) { return; }  // another switch was selected in the meantime
                     if (d.status !== 'ok') { notice(page.$banner, 'danger', esc(d.message || 'Cannot read the switch.')); return; }
                     data = d;
                 }).always(function () {
                     reading = false;
+                    if (asked !== currentSwitch) { readTab(); return; }
                     draw();
                     if (what !== 'all' && what !== group && data && data.catalog &&
                         $.grep(Object.keys(data.catalog), function (n) { return data.catalog[n].group === what; }).length) {
@@ -2079,7 +2082,13 @@
                 return;
             }
             currentSwitch = d.switch || currentSwitch;
-            $pills.empty().append(switchPills(list, currentSwitch, function (id) { currentSwitch = id; page.reload(); }));
+            $pills.empty().append(switchPills(list, currentSwitch, function (id) {
+                currentSwitch = id;
+                data = null;  // the values of the other switch must not be shown, or edited, under this one
+                tabRead = {};
+                page.$content.empty();
+                page.reload();
+            }));
             if (d.status !== 'ok') { page.$content.html('<p class="text-danger">' + esc(d.message || 'No data.') + '</p>'); return; }
             data = d;
             canChange = !!d.allow_changes;
