@@ -1555,6 +1555,10 @@
                 accessPoints: ((d.networks[0] || {}).accessPoints || [])};
             var q = n.qos || {};
             var aps = n.accessPoints || [];
+            // a network with another security (open, enterprise) keeps it unless the user picks one of these
+            var securities = [['wpa3', 'WPA2 + WPA3 Personal (recommended)'], ['wpa2', 'WPA2 Personal']];
+            var other = n.security === 'wpa3' || n.security === 'wpa2' ? null : String(n.security || '');
+            if (other !== null) { securities.unshift([other, (other || 'other') + ' (unchanged)']); }
             function chk(name, label, value, help) {
                 return '<div class="checkbox"><label><input type="checkbox" data-name="' + name + '"' + (value ? ' checked' : '') + '> ' + esc(label) +
                     '</label>' + (help ? '<p class="help-block small">' + help + '</p>' : '') + '</div>';
@@ -1575,7 +1579,7 @@
                     chk('isEnabled', 'Enabled', n.isEnabled !== false, 'A disabled network is kept but not broadcast.') +
                     chk('isSsidHidden', 'Hidden network', n.isSsidHidden, 'Not shown in the Wi-Fi list; devices must type its name.') +
                     sel('type', 'Use', n.type, [['employee', 'Staff / home'], ['guest', 'Guests (isolated)']]) +
-                    sel('security', 'Security', n.security, [['wpa3', 'WPA2 + WPA3 Personal (recommended)'], ['wpa2', 'WPA2 Personal']]) +
+                    sel('security', 'Security', n.security, securities) +
                     txt('preSharedKey', 'Wi-Fi password', '', row ? 'Leave empty to keep the current password.' : '8 to 63 characters.',
                         ' autocomplete="new-password"', 'password'),
                 ip: chk('useVlan', 'Use a VLAN', n.useVlan, 'Puts the devices of this network on a VLAN of the switches and of the firewall.') +
@@ -1612,6 +1616,7 @@
                         if (k.indexOf('qos.') === 0) { qos[k.slice(4)] = val; } else { net[k] = val; }
                     });
                     if (!net.preSharedKey) { delete net.preSharedKey; }
+                    if (net.security === other) { delete net.security; }
                     net.qos = qos;
                     var bound = $dlg.find('.instanton-net-ap');
                     if (bound.length) { net.boundAccessPoints = bound.filter(':checked').map(function () { return this.value; }).get(); }
