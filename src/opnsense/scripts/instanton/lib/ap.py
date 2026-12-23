@@ -41,6 +41,9 @@ FIELD_MAP = {
 }
 
 
+MAX_PAGE = 1 << 20  # the page has a few kilobytes; any device can announce itself as an access point
+
+
 class APError(Exception):
     pass
 
@@ -71,7 +74,10 @@ def read_ap(host, port=8080, timeout=6):
     url = 'http://%s:%d/swarm.cgi?ip=127.0.0.1&refresh=false&opcode=smb_debug_info&loadPageData=true' % (host, port)
     try:
         with urllib.request.urlopen(url, timeout=timeout) as resp:
-            text = resp.read().decode('utf-8', 'replace')
+            body = resp.read(MAX_PAGE)
+            if resp.read(1) or resp.length:
+                raise APError('%s sent an incomplete or oversized answer' % host)
+            text = body.decode('utf-8', 'replace')
     except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
         raise APError('%s unreachable: %s' % (host, getattr(exc, 'reason', None) or exc or type(exc).__name__))
     if '<re>' not in text and '<data name=' not in text:

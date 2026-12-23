@@ -112,6 +112,33 @@ class TransportTest(unittest.TestCase):
         finally:
             srv.close()
 
+    def test_endless_answer_is_cut_off(self):
+        srv = socket.socket()
+        srv.bind(('127.0.0.1', 0))
+        srv.listen(1)
+        sent = []
+
+        def serve():
+            conn, _ = srv.accept()
+            conn.recv(4096)
+            conn.sendall(b'HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n<re>')
+            try:
+                while len(sent) < 1024:
+                    conn.sendall(b'x' * 65536)
+                    sent.append(1)
+            except OSError:
+                pass
+            conn.close()
+        server = threading.Thread(target=serve, daemon=True)
+        server.start()
+        try:
+            with self.assertRaises(aplib.APError):
+                aplib.read_ap('127.0.0.1', port=srv.getsockname()[1])
+        finally:
+            srv.close()
+        server.join(10)
+        self.assertLess(len(sent), 1024)
+
     def test_truncated_gzip_is_a_switch_error(self):
         with self.assertRaises(swlib.SwitchError):
             swlib._decode(b'\x1f\x8b\x08\x00')
