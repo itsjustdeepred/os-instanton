@@ -1100,7 +1100,7 @@
                                 'broadcasting it.',
                             submit: function () {
                                 return $.ajax({url: API + 'cloud/delete/' + encodeURIComponent(site.account_id) + '/' + encodeURIComponent(site.id) + '/' +
-                                    encodeURIComponent(id), type: 'POST', dataType: 'json'}).done(function (r) {
+                                    encodeURIComponent(id), type: 'POST', dataType: 'json'}).then(null, httpError).done(function (r) {
                                     netResult(page, r, 'Network ' + row.name + ' deleted.');
                                 });
                             }});
@@ -1343,9 +1343,15 @@
     // ------------------------------------------------------------------
     var canChange = false;
 
+    // a request that fails (no privilege, session expired) becomes an ordinary error answer, so every caller shows it
+    function httpError(xhr) {
+        return $.Deferred().resolve({status: 'error', message: xhr.status === 403 ?
+            'Your account may not make changes (HTTP 403).' : 'The request failed (HTTP ' + xhr.status + ').'});
+    }
+
     function applyChange(action, params) {
         return $.ajax({url: API + 'config/apply', type: 'POST', dataType: 'json', cache: false,
-            data: {request: JSON.stringify({switch: currentSwitch, action: action, params: params || {}})}});
+            data: {request: JSON.stringify({switch: currentSwitch, action: action, params: params || {}})}}).then(null, httpError);
     }
 
     function notice($target, kind, html) {
@@ -1609,7 +1615,7 @@
                     var bound = $dlg.find('.instanton-net-ap');
                     if (bound.length) { net.boundAccessPoints = bound.filter(':checked').map(function () { return this.value; }).get(); }
                     return $.ajax({url: base + 'save/' + encodeURIComponent(site.account_id) + '/' + encodeURIComponent(site.id), type: 'POST',
-                        dataType: 'json', data: {id: row ? row.id : '', network: JSON.stringify(net)}}).done(function (r) {
+                        dataType: 'json', data: {id: row ? row.id : '', network: JSON.stringify(net)}}).then(null, httpError).done(function (r) {
                         netResult(page, r, (row ? 'Network ' : 'New network ') + (net.networkName || n.networkName) + (row ? ' saved.' : ' created.'));
                     });
                 }});
