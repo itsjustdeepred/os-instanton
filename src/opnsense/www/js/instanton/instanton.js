@@ -1329,8 +1329,9 @@
             }
             $intro.html('Tick the sites the monitor should read. Ticking all of them also reads sites added to the account later.');
             $.each(r.sites || [], function (_, site) {
+                // the setting is a comma separated list: a name with a separator in it is stored by its id
                 $m.find('.modal-body').append('<div class="checkbox"><label><input type="checkbox" class="instanton-site" data-site="' +
-                    esc(site.name) + '"' + (site.selected ? ' checked' : '') + '> <b>' + esc(site.name) + '</b> <span class="text-muted small">' +
+                    esc(/[,;]/.test(site.name) ? site.id : site.name) + '"' + (site.selected ? ' checked' : '') + '> <b>' + esc(site.name) + '</b> <span class="text-muted small">' +
                     esc([site.role, site.health ? 'health ' + site.health : ''].filter(Boolean).join(' · ')) + '</span></label></div>');
             });
             $ok.prop('disabled', false);
