@@ -165,8 +165,11 @@ def plan_section(params, state, config):
     entries = [_scalar_fields(e, meta['title']) for e in entries]
     uplinks = uplink_ports(state)
     mvlan = management_vlan(config)
+    known = bool(((state or {}).get('switch') or {}).get('ports'))
     for e in entries:
         for f in catalog.PORT_FIELDS:
+            if f in e and not known:
+                raise ActionError('the ports of the switch are not known; refresh the data and try again')
             if e.get(f) in uplinks:
                 raise ActionError('port %s leads to the firewall; it cannot be changed here' % e[f])
         if name in ('VLANList', 'VLANInterfaceISList', 'VLANInterfaceList', 'MSTPVLANList') and \

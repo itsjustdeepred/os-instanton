@@ -533,6 +533,18 @@ class ActionsTest(unittest.TestCase):
             actions.plan('port', {'port': '1/51', 'enabled': False}, self.state)
         actions.plan('port', {'port': '1/51', 'description': 'Firewall'}, self.state)
 
+    def test_section_rows_of_ports_need_known_ports(self):
+        params = {'section': 'Standard802_3List', 'op': 'set', 'confirm': True,
+                  'entries': [{'interfaceName': '1/51', 'adminState': '2'}]}
+        with self.assertRaisesRegex(actions.ActionError, 'leads to the firewall'):
+            actions.plan('section', params, self.state)
+        # after a failed poll the snapshot has no ports, so nobody knows which one is the uplink
+        for state in ({'switch': {'ports': []}}, {'switch': {}}, {}):
+            with self.assertRaisesRegex(actions.ActionError, 'not known'):
+                actions.plan('section', params, state)
+        params['entries'][0]['interfaceName'] = '1/1'
+        actions.plan('section', params, self.state)
+
     def test_rejects_bad_input(self):
         for action, params in (('port', {'port': '1/9', 'description': 'x'}),
                                ('port', {'port': '1/1', 'description': '<script>'}),
