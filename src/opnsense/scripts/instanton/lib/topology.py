@@ -94,7 +94,7 @@ def build(state, switches):
     seen_ap = set()
     pending_mesh = []
     for a in state.get('aps', []):
-        nid = ap_ids[a['name']]
+        nid = 'ap:' + (a.get('mac') or a.get('host'))
         sw = by_id.get(a.get('switch'))
         port = next((p for p in (sw or {}).get('ports', []) if p['name'] == a.get('port')), None)
         cd = cloud_devs.get(a.get('mac')) or {}

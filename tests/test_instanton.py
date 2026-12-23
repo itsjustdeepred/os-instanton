@@ -438,6 +438,14 @@ class MultiSwitchTest(unittest.TestCase):
         self.assertEqual(nodes['c:' + self.moved]['parent'], 'sw:bbbb-2')
         self.assertTrue(all(n['parent'] in nodes for n in nodes.values() if n['parent']))
 
+    def test_access_points_with_the_same_name_stay_apart(self):
+        from lib import topology
+        aps = [{'name': 'AP', 'mac': '02:00:00:00:00:01', 'host': '192.0.2.11', 'online': True},
+               {'name': 'AP', 'mac': '02:00:00:00:00:02', 'host': '192.0.2.12', 'online': True}]
+        nodes = topology.build({'aps': aps}, [])['nodes']
+        self.assertEqual([n['id'] for n in nodes if n['type'] == 'ap'],
+                         ['ap:02:00:00:00:00:01', 'ap:02:00:00:00:00:02'])
+
     def test_switch_offline_keeps_the_other(self):
         real = collector.fetch_switch_raw
 
