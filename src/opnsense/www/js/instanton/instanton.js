@@ -505,10 +505,11 @@
         this.$root = $root;
         $root.addClass('instanton-page');
         this.$bar = toolbar(this.reload.bind(this));
-        this.$banner = $('<div class="instanton-banner"></div>');
+        this.$status = $('<div class="instanton-banner"></div>');  // state of the data, rewritten by every reload
+        this.$banner = $('<div class="instanton-banner"></div>');  // results of changes
         this.$content = $('<div class="instanton-content"><p class="instanton-loading text-muted">' +
             '<i class="fa fa-spinner fa-pulse"></i> Loading...</p></div>');
-        $root.empty().append(this.$bar, helpPanel(name), this.$banner, this.$content);
+        $root.empty().append(this.$bar, helpPanel(name), this.$status, this.$banner, this.$content);
     }
 
     Page.prototype.reload = function () {
@@ -519,12 +520,12 @@
         this.loader().done(function (data) {
             data = data || {};
             if (!self.noMeta) {
-                self.$banner.html(statusBanner(data.meta, data.error));
+                self.$status.html(statusBanner(data.meta, data.error));
                 updateAge(self.$bar, data.meta);
             }
             self.render(data);
         }).fail(function (xhr) {
-            self.$banner.html(statusBanner(null, 'Cannot load data (HTTP ' + xhr.status + ').'));
+            self.$status.html(statusBanner(null, 'Cannot load data (HTTP ' + xhr.status + ').'));
         });
     };
 
