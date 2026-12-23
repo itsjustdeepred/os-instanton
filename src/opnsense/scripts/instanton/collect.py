@@ -5,10 +5,10 @@ Poll the Instant On devices once (--once, default) or forever (--loop).
 
 import argparse
 import os
+import queue
 import signal
 import sys
 import syslog
-import threading
 import time
 import traceback
 
@@ -37,18 +37,20 @@ def main():
         collector.log(syslog.LOG_NOTICE, 'monitor stopped')
         sys.exit(0)
 
-    # SIGUSR1 asks for a poll now. The handler only sets a flag: raising from it could
-    # interrupt the poll half-way through writing its files, or land outside any handler
-    wake = threading.Event()
+    # SIGUSR1 asks for a poll now. The handler only leaves a note: raising from it could
+    # interrupt the poll half-way through writing its files, or land outside any handler.
+    # A SimpleQueue can be filled from a handler; Event.set() can deadlock with a wait() or clear() it interrupts
+    wake = queue.SimpleQueue()
 
     def poll_now(signum, frame):
-        wake.set()
+        wake.put(True)
 
     signal.signal(signal.SIGUSR1, poll_now)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     while True:
-        wake.clear()
+        while not wake.empty():
+            wake.get()
         interval = 60
         started = time.time()
         try:
@@ -58,7 +60,10 @@ def main():
         except Exception:  # keep the daemon alive, report the failure
             collector.log(syslog.LOG_ERR, 'poll crashed: %s' % traceback.format_exc().replace('\n', ' | '))
         # a request that arrived during the poll is served by the next one, at once
-        wake.wait(max(5, interval - (time.time() - started)))
+        try:
+            wake.get(timeout=max(5, interval - (time.time() - started)))
+        except queue.Empty:
+            pass
 
 
 if __name__ == '__main__':
