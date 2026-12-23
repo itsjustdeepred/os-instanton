@@ -56,6 +56,10 @@ export default class InstantOn extends BaseTableWidget {
         if (s.poe_w !== null && s.poe_w !== undefined) {
             rows.push([t.poe, `${this._esc(s.poe_w)} W (${this._esc(s.poe_percent)}%)`]);
         }
+        if (data.meta.age > Math.max(180, data.meta.interval * 3)) {  // same limit as the pages
+            rows.unshift([t.status, `<span class="text-warning"><i class="fa fa-clock-o"></i> ` +
+                `${t.stale} ${Math.round(data.meta.age / 60)} min</span>`]);
+        }
         const problems = (data.insights || []).filter((i) => i.level !== 'info');
         rows.push([t.checks, problems.length
             ? problems.slice(0, 3).map((i) => `<div class="text-${i.level === 'critical' ? 'danger' : 'warning'}">` +

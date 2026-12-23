@@ -8,6 +8,7 @@
             <title>Instant On</title>
             <status>Status</status>
             <nodata>No data yet - configure the plugin</nodata>
+            <stale>not updated for</stale>
             <switch>Switch</switch>
             <ports>ports up</ports>
             <offline>offline</offline>
