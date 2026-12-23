@@ -73,6 +73,7 @@ def _port(state, name):
 
 
 VLAN_NAME_RE = re.compile(r'^[A-Za-z0-9 _.-]{1,32}$')
+VLAN_SECTIONS = ('VLANList', 'VLANInterfaceISList', 'VLANInterfaceList', 'MSTPVLANList')
 
 
 def uplink_ports(state):
@@ -133,6 +134,22 @@ def _scalar_fields(values, what):
     return out
 
 
+def _guard_vlan_delete(vid, state, config):
+    """Refuse to delete a VLAN that keeps the switch reachable. Returns the ports that carry it."""
+    if vid == '1':
+        raise ActionError('VLAN 1 is the default VLAN and cannot be deleted')
+    if vid == management_vlan(config):
+        raise ActionError('VLAN %s is the management VLAN of the switch' % vid)
+    if not ((state or {}).get('switch') or {}).get('ports'):
+        raise ActionError('the ports of the switch are not known; refresh the data and try again')
+    ports = _vlan_ports(state, vid)
+    busy = sorted(set(ports) & uplink_ports(state))
+    if busy:
+        raise ActionError('VLAN %s is carried by port %s, which leads to the firewall or another switch'
+                          % (vid, ', '.join(busy)))
+    return ports
+
+
 def plan_section(params, state, config):
     """Generic change of one catalogue section."""
     name = str(params.get('section') or '')
@@ -157,6 +174,8 @@ def plan_section(params, state, config):
     if not FIELD_RE.match(row):
         raise ActionError('invalid row name %r' % row)
     if op == 'deleteAll':
+        if name in VLAN_SECTIONS:
+            raise ActionError('the rows of "%s" can only be deleted one by one' % meta['title'])
         _confirm(params, 'Deleting every row of "%s"' % meta['title'])
         return [(name, 'deleteAll', {row: {}})], '%s: all rows deleted' % meta['title']
     entries = params.get('entries')
@@ -172,9 +191,11 @@ def plan_section(params, state, config):
                 raise ActionError('the ports of the switch are not known; refresh the data and try again')
             if e.get(f) in uplinks:
                 raise ActionError('port %s leads to the firewall; it cannot be changed here' % e[f])
-        if name in ('VLANList', 'VLANInterfaceISList', 'VLANInterfaceList', 'MSTPVLANList') and \
-                str(e.get('VLANID', e.get('vlanId', ''))) == mvlan and op in ('delete', 'set'):
+        vid = str(e.get('VLANID', e.get('vlanId', '')))
+        if name in VLAN_SECTIONS and vid == mvlan and op in ('delete', 'set'):
             raise ActionError('VLAN %s is the management VLAN of the switch' % mvlan)
+        if name == 'VLANList' and op == 'delete':
+            _guard_vlan_delete(vid, state, config)
     keys = ', '.join(' '.join('%s=%s' % (k, e[k]) for k in catalog.KEY_FIELDS if k in e) or '?' for e in entries)
     verb = {'set': 'changed', 'add': 'added', 'delete': 'deleted'}[op]
     return [(name, op, {row: entries})], '%s: %s %s' % (meta['title'], verb, keys)
@@ -217,15 +238,7 @@ def plan_vlan(params, state, config):
         return [('VLANList', 'set', {'VLAN': {'VLANID': vid, 'VLANName': name}})], \
             'VLAN %s renamed to "%s"' % (vid, name)
     if op == 'delete':
-        if vid == '1':
-            raise ActionError('VLAN 1 is the default VLAN and cannot be deleted')
-        if vid == management_vlan(config):
-            raise ActionError('VLAN %s is the management VLAN of the switch' % vid)
-        ports = _vlan_ports(state, vid)
-        busy = sorted(set(ports) & uplink_ports(state))
-        if busy:
-            raise ActionError('VLAN %s is carried by port %s, which leads to the firewall or another switch'
-                              % (vid, ', '.join(busy)))
+        ports = _guard_vlan_delete(vid, state, config)
         if ports:
             _confirm(params, 'Deleting a VLAN that ports still use')
         return [('VLANList', 'delete', {'VLAN': {'VLANID': vid}})], 'VLAN %s deleted' % vid + \

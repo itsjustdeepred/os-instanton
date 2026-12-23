@@ -545,6 +545,23 @@ class ActionsTest(unittest.TestCase):
         params['entries'][0]['interfaceName'] = '1/1'
         actions.plan('section', params, self.state)
 
+    def test_vlan_rows_keep_the_vlan_protections(self):
+        state = {'switch': {'vlans': [{'id': 1}, {'id': 20}, {'id': 30}, {'id': 60}], 'ports': [
+            {'name': '1/5', 'role': 'device', 'untagged': '30', 'tagged': ''},
+            {'name': '1/51', 'role': 'uplink', 'untagged': '1', 'tagged': '20'}]}}
+        config = {'sections': {'ManagementInterfaceGlobalSetting': {'managementVLAN': '30'}}}
+
+        def delete(vid):
+            return actions.plan('section', {'section': 'VLANList', 'op': 'delete', 'confirm': True,
+                                            'entries': [{'VLANID': vid}]}, state, config)
+        for vid, reason in (('1', 'default VLAN'), ('20', 'leads to the firewall'), ('30', 'management VLAN')):
+            with self.assertRaisesRegex(actions.ActionError, reason):
+                delete(vid)
+        self.assertEqual(delete('60')[0], [('VLANList', 'delete', {'VLAN': [{'VLANID': '60'}]})])
+        for section in actions.VLAN_SECTIONS:
+            with self.assertRaisesRegex(actions.ActionError, 'one by one'):
+                actions.plan('section', {'section': section, 'op': 'deleteAll', 'confirm': True}, state, config)
+
     def test_rejects_bad_input(self):
         for action, params in (('port', {'port': '1/9', 'description': 'x'}),
                                ('port', {'port': '1/1', 'description': '<script>'}),
