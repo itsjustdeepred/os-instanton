@@ -17,6 +17,18 @@ HPE Instant On cloud, and only when a cloud account is configured.
 Plugin Changelog
 ================
 
+1.0.1
+
+* The settings page no longer returns the stored passwords
+* VLAN protections apply to the configuration editor too, and the switch is
+  asked for its management VLAN before a VLAN change
+* Saving a Wi-Fi network does not change the security of open and enterprise
+  networks
+* The dashboard says when the data is old; refused changes are shown
+* The monitor no longer hangs when a refresh arrives at the wrong moment
+* Two switches, access points with the same name and cloud sites with a comma
+  in the name are kept apart
+
 1.0
 
 * Initial release
